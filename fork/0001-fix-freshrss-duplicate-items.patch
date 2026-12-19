@@ -1,0 +1,43 @@
+From 5d15260bc8c1259723fbb8151812262d3b91389d Mon Sep 17 00:00:00 2001
+From: nevado <18424398+nevado@users.noreply.github.com>
+Date: Fri, 9 Oct 2026 21:26:29 +0000
+Subject: [PATCH] Fix duplicate items with FreshRSS >= 1.29.0
+
+---
+ .../com/readrops/app/repositories/GReaderRepository.kt    | 8 ++++++++
+ db/src/main/java/com/readrops/db/dao/ItemDao.kt           | 4 ++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/app/src/main/java/com/readrops/app/repositories/GReaderRepository.kt b/app/src/main/java/com/readrops/app/repositories/GReaderRepository.kt
+index 4eacb4530..25cd909ff 100644
+--- a/app/src/main/java/com/readrops/app/repositories/GReaderRepository.kt
++++ b/app/src/main/java/com/readrops/app/repositories/GReaderRepository.kt
+@@ -167,6 +167,14 @@ class GReaderRepository(
+                 item.readTime = Utils.readTimeFromString(item.text!!)
+             }
+ 
++            // since FreshRSS 1.29.0, modified items are returned again with the same id
++            val itemId = database.itemDao().selectItemId(item.remoteId!!, account.id)
++            if (itemId != null) {
++                item.id = itemId
++                database.itemDao().update(item)
++                continue
++            }
++
+             // workaround to avoid inserting starred items coming from the main item call
+             // as the API exclusion filter doesn't seem to work
+             if (!starredItems) {
+diff --git a/db/src/main/java/com/readrops/db/dao/ItemDao.kt b/db/src/main/java/com/readrops/db/dao/ItemDao.kt
+index 5a999a3d8..6091fc3a7 100644
+--- a/db/src/main/java/com/readrops/db/dao/ItemDao.kt
++++ b/db/src/main/java/com/readrops/db/dao/ItemDao.kt
+@@ -81,4 +81,8 @@ interface ItemDao : BaseDao<Item> {
+     @Query("""Select case When Exists(Select 1 From Item Inner Join Feed on Item.feed_id = Feed.id
+         Where Item.remote_id = :remoteId And account_id = :accountId) Then 1 else 0 end""")
+     suspend fun itemExists(remoteId: String, accountId: Int): Boolean
++
++    @Query("""Select Item.id From Item Inner Join Feed on Item.feed_id = Feed.id
++        Where Item.remote_id = :remoteId And account_id = :accountId""")
++    suspend fun selectItemId(remoteId: String, accountId: Int): Int?
+ }
+\ No newline at end of file
